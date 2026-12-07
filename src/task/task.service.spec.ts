@@ -5,7 +5,18 @@ import { TaskService } from './task.service.js';
 
 describe('TaskService', () => {
   let service: TaskService;
-  const repo = { find: vi.fn() };
+  const pageQuery = {
+    select: vi.fn().mockReturnThis(),
+    orderBy: vi.fn().mockReturnThis(),
+    offset: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
+    getRawMany: vi.fn(),
+  };
+  const repo = {
+    find: vi.fn(),
+    count: vi.fn(),
+    createQueryBuilder: vi.fn(() => pageQuery),
+  };
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -19,39 +30,102 @@ describe('TaskService', () => {
     service = module.get<TaskService>(TaskService);
   });
 
-  it('loads tasks together with their tags', async () => {
-    repo.find.mockResolvedValue([]);
+  describe('findAllTasks', () => {
+    const rows = (...ids: string[]) => ids.map((task_id) => ({ task_id }));
 
-    await expect(service.findAllTasks()).resolves.toEqual([]);
-    expect(repo.find).toHaveBeenCalledWith({ relations: { tags: true } });
-  });
+    it('returns the page with the total of all tasks', async () => {
+      repo.count.mockResolvedValue(25);
+      pageQuery.getRawMany.mockResolvedValue(rows('3', '2'));
+      repo.find.mockResolvedValue([
+        { task_id: '2', tags: [] },
+        { task_id: '3', tags: [] },
+      ]);
 
-  it('sorts tasks newest first, then by numeric id', async () => {
-    const older = new Date('2026-06-10');
-    const newer = new Date('2026-06-12');
-    repo.find.mockResolvedValue([
-      { task_id: '10', created_at: older, tags: [] },
-      { task_id: '2', created_at: older, tags: [] },
-      { task_id: '11', created_at: newer, tags: [] },
-    ]);
+      const result = await service.findAllTasks({ page: 2, per_page: 2 });
 
-    const tasks = await service.findAllTasks();
+      expect(result.total).toBe(25);
+      expect(result.page).toBe(2);
+      expect(result.per_page).toBe(2);
+      expect(repo.find).toHaveBeenCalledWith({
+        where: { task_id: expect.anything() },
+        relations: { tags: true },
+      });
+    });
 
-    expect(tasks.map((task) => task.task_id)).toEqual(['11', '2', '10']);
-  });
+    it('slices the first page from offset 0', async () => {
+      repo.count.mockResolvedValue(1);
+      pageQuery.getRawMany.mockResolvedValue(rows('1'));
+      repo.find.mockResolvedValue([{ task_id: '1', tags: [] }]);
 
-  it('sorts the tags of a task by numeric id', async () => {
-    repo.find.mockResolvedValue([
-      {
-        task_id: '1',
-        created_at: new Date(),
-        tags: [{ tag_id: '10' }, { tag_id: '5' }, { tag_id: '6' }],
-      },
-    ]);
+      await service.findAllTasks({ page: 1, per_page: 10 });
 
-    const [task] = await service.findAllTasks();
+      expect(pageQuery.offset).toHaveBeenCalledWith(0);
+      expect(pageQuery.limit).toHaveBeenCalledWith(10);
+    });
 
-    expect(task.tags.map((tag) => tag.tag_id)).toEqual(['5', '6', '10']);
+    it('slices a middle page from the right offset', async () => {
+      repo.count.mockResolvedValue(30);
+      pageQuery.getRawMany.mockResolvedValue(rows('11'));
+      repo.find.mockResolvedValue([{ task_id: '11', tags: [] }]);
+
+      await service.findAllTasks({ page: 3, per_page: 7 });
+
+      expect(pageQuery.offset).toHaveBeenCalledWith(14);
+      expect(pageQuery.limit).toHaveBeenCalledWith(7);
+    });
+
+    it('orders by numeric id, ascending', async () => {
+      repo.count.mockResolvedValue(0);
+      pageQuery.getRawMany.mockResolvedValue([]);
+
+      await service.findAllTasks({ page: 1, per_page: 10 });
+
+      expect(pageQuery.orderBy).toHaveBeenCalledWith(
+        'CAST(task.task_id AS bigint)',
+        'ASC',
+      );
+    });
+
+    it('keeps the order of the page when it loads the tasks', async () => {
+      repo.count.mockResolvedValue(3);
+      pageQuery.getRawMany.mockResolvedValue(rows('11', '2', '10'));
+      repo.find.mockResolvedValue([
+        { task_id: '2', tags: [] },
+        { task_id: '10', tags: [] },
+        { task_id: '11', tags: [] },
+      ]);
+
+      const { items } = await service.findAllTasks({ page: 1, per_page: 10 });
+
+      expect(items.map((task) => task.task_id)).toEqual(['11', '2', '10']);
+    });
+
+    it('returns no items for a page past the end', async () => {
+      repo.count.mockResolvedValue(3);
+      pageQuery.getRawMany.mockResolvedValue([]);
+
+      await expect(
+        service.findAllTasks({ page: 99, per_page: 10 }),
+      ).resolves.toEqual({ total: 3, page: 99, per_page: 10, items: [] });
+      expect(repo.find).not.toHaveBeenCalled();
+    });
+
+    it('sorts the tags of a task by numeric id', async () => {
+      repo.count.mockResolvedValue(1);
+      pageQuery.getRawMany.mockResolvedValue(rows('1'));
+      repo.find.mockResolvedValue([
+        {
+          task_id: '1',
+          tags: [{ tag_id: '10' }, { tag_id: '5' }, { tag_id: '6' }],
+        },
+      ]);
+
+      const {
+        items: [task],
+      } = await service.findAllTasks({ page: 1, per_page: 10 });
+
+      expect(task.tags.map((tag) => tag.tag_id)).toEqual(['5', '6', '10']);
+    });
   });
 
   describe('writes', () => {

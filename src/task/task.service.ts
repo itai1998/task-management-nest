@@ -7,6 +7,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository } from 'typeorm';
 import { Tag } from '../tag/entities/tag.entity.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
+import { ListTasksQueryDto } from './dto/list-tasks-query.dto.js';
+import { PaginatedTasksDto } from './dto/paginated-tasks.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { Task } from './entities/task.entity.js';
 
@@ -17,19 +19,36 @@ export class TaskService {
     private readonly taskRepository: Repository<Task>,
   ) {}
 
-  /** Newest first. Ids are stored as text, so they are compared as numbers. */
-  async findAllTasks(): Promise<Task[]> {
+  /** One page, ordered by id. Ids are stored as text, so they are ordered as numbers. */
+  async findAllTasks({
+    page,
+    per_page,
+  }: ListTasksQueryDto): Promise<PaginatedTasksDto> {
+    const total = await this.taskRepository.count();
+
+    // The page is picked by id first: paging a join on `tags` would cut the
+    // rows, not the tasks.
+    const rows = await this.taskRepository
+      .createQueryBuilder('task')
+      .select('task.task_id', 'task_id')
+      .orderBy('CAST(task.task_id AS bigint)', 'ASC')
+      .offset((page - 1) * per_page)
+      .limit(per_page)
+      .getRawMany<{ task_id: string }>();
+    const ids = rows.map((row) => row.task_id);
+
+    if (ids.length === 0) {
+      return { total, page, per_page, items: [] };
+    }
+
     const tasks = await this.taskRepository.find({
+      where: { task_id: In(ids) },
       relations: { tags: true },
     });
+    const byId = new Map(tasks.map((task) => [task.task_id, task]));
+    const items = ids.map((id) => this.sortTags(byId.get(id)!));
 
-    tasks.forEach((task) => this.sortTags(task));
-
-    return tasks.sort(
-      (a, b) =>
-        b.created_at.getTime() - a.created_at.getTime() ||
-        Number(a.task_id) - Number(b.task_id),
-    );
+    return { total, page, per_page, items };
   }
 
   findTaskById(id: string): Promise<Task> {
