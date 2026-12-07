@@ -19,7 +19,7 @@ export class TaskService {
     private readonly taskRepository: Repository<Task>,
   ) {}
 
-  /** One page, newest first. Ids are stored as text, so they are ordered as numbers. */
+  /** One page, ordered by id. Ids are stored as text, so they are ordered as numbers. */
   async findAllTasks({
     page,
     per_page,
@@ -31,8 +31,7 @@ export class TaskService {
     const rows = await this.taskRepository
       .createQueryBuilder('task')
       .select('task.task_id', 'task_id')
-      .orderBy('task.created_at', 'DESC')
-      .addOrderBy('CAST(task.task_id AS bigint)', 'ASC')
+      .orderBy('CAST(task.task_id AS bigint)', 'ASC')
       .offset((page - 1) * per_page)
       .limit(per_page)
       .getRawMany<{ task_id: string }>();

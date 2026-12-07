@@ -8,7 +8,6 @@ describe('TaskService', () => {
   const pageQuery = {
     select: vi.fn().mockReturnThis(),
     orderBy: vi.fn().mockReturnThis(),
-    addOrderBy: vi.fn().mockReturnThis(),
     offset: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
     getRawMany: vi.fn(),
@@ -75,14 +74,13 @@ describe('TaskService', () => {
       expect(pageQuery.limit).toHaveBeenCalledWith(7);
     });
 
-    it('orders newest first, then by numeric id', async () => {
+    it('orders by numeric id, ascending', async () => {
       repo.count.mockResolvedValue(0);
       pageQuery.getRawMany.mockResolvedValue([]);
 
       await service.findAllTasks({ page: 1, per_page: 10 });
 
-      expect(pageQuery.orderBy).toHaveBeenCalledWith('task.created_at', 'DESC');
-      expect(pageQuery.addOrderBy).toHaveBeenCalledWith(
+      expect(pageQuery.orderBy).toHaveBeenCalledWith(
         'CAST(task.task_id AS bigint)',
         'ASC',
       );

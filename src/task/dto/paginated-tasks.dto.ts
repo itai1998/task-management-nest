@@ -13,6 +13,6 @@ export class PaginatedTasksDto {
   /** @example 10 */
   per_page: number;
 
-  /** The tasks on this page, newest first */
+  /** The tasks on this page, ordered by id, ascending */
   items: Task[];
 }
