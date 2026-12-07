@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -16,6 +17,8 @@ import {
 import { ApiEnvelope } from '../utiles/api-envelope.decorator.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
 import { DeleteTaskResponseDto } from './dto/delete-task-response.dto.js';
+import { ListTasksQueryDto } from './dto/list-tasks-query.dto.js';
+import { PaginatedTasksDto } from './dto/paginated-tasks.dto.js';
 import { UpdateTaskDto } from './dto/update-task.dto.js';
 import { Task } from './entities/task.entity.js';
 import { TaskService } from './task.service.js';
@@ -25,11 +28,12 @@ import { TaskService } from './task.service.js';
 export class TaskController {
   constructor(private readonly taskService: TaskService) {}
 
-  /** List all tasks with their tags */
+  /** List tasks with their tags, one page at a time */
   @Get()
-  @ApiEnvelope(Task, { isArray: true })
-  getTasks() {
-    return this.taskService.findAllTasks();
+  @ApiEnvelope(PaginatedTasksDto)
+  @ApiBadRequestResponse({ description: 'Invalid page or per_page' })
+  getTasks(@Query() query: ListTasksQueryDto) {
+    return this.taskService.findAllTasks(query);
   }
 
   /** Get a task by id */

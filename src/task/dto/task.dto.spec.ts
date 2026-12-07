@@ -1,6 +1,7 @@
 import { ArgumentMetadata, Type } from '@nestjs/common';
 import { createValidationPipe } from '../../utiles/validation.pipe.js';
 import { CreateTaskDto } from './create-task.dto.js';
+import { ListTasksQueryDto } from './list-tasks-query.dto.js';
 import { UpdateTaskDto } from './update-task.dto.js';
 
 describe('Task DTO validation', () => {
@@ -51,6 +52,38 @@ describe('Task DTO validation', () => {
   ])('accepts due_date %s', async (due_date) => {
     await expect(create({ due_date })).resolves.toMatchObject({ due_date });
     await expect(update({ due_date })).resolves.toMatchObject({ due_date });
+  });
+
+  describe('list query', () => {
+    const list = (query: object) =>
+      createValidationPipe().transform(query, {
+        type: 'query',
+        metatype: ListTasksQueryDto,
+      });
+
+    it('defaults to page 1 with 10 per page', async () => {
+      await expect(list({})).resolves.toMatchObject({ page: 1, per_page: 10 });
+    });
+
+    it('reads numbers from the query string', async () => {
+      await expect(list({ page: '2', per_page: '5' })).resolves.toMatchObject({
+        page: 2,
+        per_page: 5,
+      });
+    });
+
+    it.each([
+      { page: '0' },
+      { page: '-1' },
+      { page: '1.5' },
+      { page: 'abc' },
+      { per_page: '0' },
+      { per_page: '101' },
+      { per_page: 'abc' },
+      { sort: 'asc' },
+    ])('rejects %o', async (query) => {
+      await expect(list(query)).rejects.toThrow();
+    });
   });
 
   it('allows an update that only names the editor', async () => {
